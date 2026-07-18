@@ -1,0 +1,265 @@
+﻿@*
+    *
+        GamePredictionHistory.razor - allows the user to view the history of predictions made by the model and compare them to the actual game results.
+    *
+*@
+
+
+@page "/PredictionHistory"
+@inject ApiNHL m_apiNHL
+@inject Database db
+@inherits BasePageComponent
+
+@rendermode InteractiveServer
+
+<PageTitle>Prediction History</PageTitle>
+
+@if (Auth != null && Auth.IsLoggedIn)
+{
+    <div class="row mb-1">
+        <div class="col text-end">
+            <button class="btn btn-primary btn-sm" @onclick="LogOut">Log Out</button>
+        </div>
+    </div>
+
+    @* Prediction History header w/ accuracys and date control *@
+    <div class="row justify-content-center mb-3">
+        <div class="col-auto text-center">
+
+            <h1>Prediction History</h1>
+            @if(!m_isLoading){
+                <p>Overall Accuracy = @m_overallAccuracy.ToString("P2")</p>
+                @if ((m_today.Year != DateTime.Now.Year || m_today.Month != DateTime.Now.Month || m_today.Day != DateTime.Now.Day))
+                {
+                    <p>Accuracy = @m_numCorrect/@m_numTotal</p>
+                }
+            }
+
+            <input type="date" @bind="m_today" class="form-control mb-1" />
+            <button class="btn btn-primary" @onclick="GetGames">Find Games</button>
+
+        </div>
+    </div>
+
+    @* Next/Previous day button control *@
+    <div class="row justify-content-center mb-3">
+        <div class="col-12 text-center">
+            <button class="btn btn-primary mx-1" @onclick="PrevDayGames">&lt;</button>
+            @if (m_today < DateTime.Now.AddDays(-1)) {
+                <button class="btn btn-primary mx-1" @onclick="NextDayGames">></button>
+            }
+        </div>
+    </div>
+
+    @* Printing predictions for a day *@
+    @if (m_predictionsResults != null && m_predictionsResults.Count > 0)
+    {
+
+        @foreach (GamePredictionResult predictionAndResult in m_predictionsResults)
+        {
+            @if(predictionAndResult == null || predictionAndResult.GameInfo == null){
+                continue;
+            }
+
+            <a href="/@predictionAndResult.GameInfo.GameID" class="text-decoration-none text-reset">
+                <div class="container mb-3 border rounded p-4 shadow-sm text-center" style="max-width: 50rem;">
+                    @* Game Result *@
+                    <div class="row align-items-center">
+
+                        <div class="col-5">
+                            <img src="@predictionAndResult.GameInfo.AwayImgRef" alt="@predictionAndResult.GameInfo.AwayName Logo" width="60" height="60" class="mb-2" />
+                            <div><strong>@predictionAndResult.GameInfo.AwayName</strong></div>
+                            @if (predictionAndResult.GameInfo.GameState == "OFF" || predictionAndResult.GameInfo.GameState == "LIVE" || predictionAndResult.GameInfo.GameState == "CRIT")
+                            {
+                                <div>@predictionAndResult.GameInfo.AwayScore</div>
+                            }
+                        </div>
+
+                        <div class="col-2 text-center">
+                            <div class="fw-bold fs-4 mb-3">@@</div>
+                            @if (predictionAndResult.GameInfo.Winner != "Undecided")
+                            {
+                                <div class="fw-bold mt-1" style="font-size: 0.9rem;">
+                                    Final
+                                </div>
+                            }
+                            else if (predictionAndResult.GameInfo.GameState == "LIVE" || predictionAndResult.GameInfo.GameState == "CRIT")
+                            {
+                                <div class="fw-bold mt-1" style="font-size: 0.9rem;">
+                                    Live Period @predictionAndResult.GameInfo.PeriodNumber
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="fw-bold mt-1" style="font-size: 0.9rem;">
+                                    @predictionAndResult.GameInfo.GameDateTime.ToString("h:mm tt")
+                                </div>
+                            }
+                        </div>
+
+                        <div class="col-5">
+                            <img src="@predictionAndResult.GameInfo.HomeImgRef" alt="@predictionAndResult.GameInfo.HomeName Logo" width="60" height="60" class="mb-2" />
+                            <div><strong>@predictionAndResult.GameInfo.HomeName</strong></div>
+                            @if (predictionAndResult.GameInfo.GameState == "OFF" || predictionAndResult.GameInfo.GameState == "LIVE" || predictionAndResult.GameInfo.GameState == "CRIT"){
+                                <div>@predictionAndResult.GameInfo.HomeScore</div>
+                            }
+                        </div>
+                    </div>
+                    @* Prediction *@
+                    <div class="row">
+                        <div class="prediction-box text-muted small">
+                            @if (predictionAndResult.GameInfo.Winner != "Undecided")
+                            {
+                                <div class="fw-bold @(predictionAndResult.DBPrediction.HomeWinPrediction == predictionAndResult.GameInfo.HomeWin ? "text-success" : "text-danger") mb-2">
+                                    @(predictionAndResult.DBPrediction.HomeWinPrediction == predictionAndResult.GameInfo.HomeWin ? "Correct" : "Incorrect")
+                                </div>
+                            }
+                            <div class="mb-2">Prediction: <strong>@(predictionAndResult.DBPrediction.HomeWinPrediction ? predictionAndResult.GameInfo.HomeName : predictionAndResult.GameInfo.AwayName)</strong></div>
+                            <div class="mb-2">Probability: <strong>@((predictionAndResult.DBPrediction.HomeWinPrediction ? predictionAndResult.DBPrediction.HomeWinProbability : 1 - predictionAndResult.DBPrediction.HomeWinProbability).ToString("P2"))</strong></div>
+                            <div>Confidence Score: <strong>@Math.Abs(predictionAndResult.DBPrediction.HomeWinScore).ToString("F2")</strong></div>
+                        </div>
+                    </div>
+                </div>
+            </a>
+
+        }
+    }
+    @* Loading or error messages in the case data isn't available *@
+    else if (m_isLoading)
+    {
+        <p>Loading...</p>
+    }
+    else if (m_errorMessage is not null)
+    {
+        <p style="color:red">@m_errorMessage</p>
+    }
+    else
+    {
+        <p>No games found for this date.</p>
+    }
+}
+
+@code {
+    private bool m_isLoading = false;
+    private string? m_errorMessage = null;
+    private DateTime m_today = DateTime.UtcNow.AddHours(-4);
+    private DateTime m_actualDate = DateTime.UtcNow.AddHours(-4);
+    private List<PredictionData> m_gamePredictions = new();
+    private List<GamePredictionResult> m_predictionsResults = new();
+    private int m_numCorrect = 0;
+    private int m_numTotal = 0;
+    private double m_overallAccuracy = 0d;
+
+
+    /// <summary>
+    /// Called when user clicks Find Games button.
+    /// Calls updateGames to get the games for the selected date.
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task GetGames(MouseEventArgs e)
+    {
+        await UpdateGames(m_today);
+    }
+
+    /// <summary>
+    /// Called when the component is initialized.
+    /// Calls a database query to calculate the overall accuracy of the model.
+    /// Sets date to today and calls updateGames to get the games for today.
+    /// </summary>
+    /// <returns>Task, no return</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        m_overallAccuracy = await db.GetPredictionAccuracy();
+        m_today = m_actualDate;
+
+        await UpdateGames(m_today);
+    }
+
+    /// <summary>
+    /// Called when the user clicks the ">"(Tomorrow) button.
+    /// Changes the date to tomorrow and calls updateGames to get the games for that date.
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task NextDayGames(MouseEventArgs e)
+    {
+        m_today = m_today.AddDays(1);
+
+        await UpdateGames(m_today);
+    }
+
+    /// <summary>
+    /// Called when the "<"(Yesterday) button is clicked.
+    /// Changes the date to yesterday and calls updateGames to get the games for that date.
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task PrevDayGames(MouseEventArgs e)
+    {
+        m_today = m_today.AddDays(-1);
+
+        await UpdateGames(m_today);
+    }
+
+    /// <summary>
+	/// Called after a date has been selected.
+	/// Clears the game predictions and results for a date.
+	/// Gets the schedule for the selected date and gets the predictions made on that date from the database.
+	/// Prediction accuracy for the date is calculated by comparing the predictions with the game results.
+	/// </summary>
+	/// <param name="day">DateTime used to find games</param>
+	/// <returns></returns>
+	private async Task UpdateGames(DateTime day){
+        //Allows to show the user that the games are loading in
+        m_isLoading = true;
+        m_errorMessage = null;
+        m_gamePredictions.Clear();
+        m_predictionsResults.Clear();
+        m_numCorrect = 0;
+        m_numTotal = 0;
+
+        try
+        {
+            /* Convert the DateTime today to string and DateOnly so they can be used by API and Database */
+            string strDate = m_today.Month + "-" + m_today.Day + "-" + m_today.Year;
+            DateOnly date = new DateOnly(m_today.Year, m_today.Month, m_today.Day);
+			
+            /* Database is queried for its predictions made on date */
+            m_gamePredictions = db.GetDatabasePredictions(date);
+
+            /* API is called for game schedule for date*/
+            List<Game> games = await m_apiNHL.GetScheduleByDate(strDate);
+
+			/* predictions and actual results are compared, accuracy on the date is calculated */
+            foreach(PredictionData prediction in m_gamePredictions){
+                Game gameInfo = games.First(game => game.GameID == prediction.GameId);
+                if (gameInfo == null)
+                {
+                    continue;
+                }
+                m_predictionsResults.Add(new GamePredictionResult { DBPrediction = prediction, GameInfo = gameInfo });
+                m_numCorrect += prediction.HomeWinPrediction == gameInfo.HomeWin ? 1 : 0;
+                m_numTotal++;
+            }
+
+            if (m_gamePredictions.Count == 0)
+            {
+                m_errorMessage = "No games found for this date.";
+            }
+        }
+        catch (Exception ex)
+        {
+            m_errorMessage = $"Error fetching schedule: {ex.Message}";
+        }
+
+        
+        m_isLoading = false;
+    }
+
+    public class GamePredictionResult{
+        public PredictionData DBPrediction { get; set; } = new();
+        public Game? GameInfo { get; set; }
+    }
+}
+

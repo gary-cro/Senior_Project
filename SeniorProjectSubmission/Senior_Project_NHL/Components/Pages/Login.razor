@@ -1,0 +1,126 @@
+﻿@*
+    *
+        Login.razor - allows the user to log in or create a password.
+    *
+*@
+
+@page "/Login"
+@inject NavigationManager Nav
+@inject Database Db
+@inject AuthState Auth
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedLocalStorage ProtectedLocalStore
+@rendermode InteractiveServer
+
+<PageTitle>Log in</PageTitle>
+
+@if (!m_isLoading) {
+    <div class="row mt-2 justify-content-center align-items-center">
+        <div class="col-12 col-md-6 col-lg-4 text-center">
+            @* Different prompts based on if a password exists *@
+            <h4>@(m_passwordExists ? "Enter Password" : "Create Password")</h4>
+            <div class="card">
+                <div class="card-body">
+                    <p>To use this app, please enter the password.</p>
+                    @if (m_errorMessage != null)
+                    {
+                        <p style="color: red">@m_errorMessage</p>
+                    }
+                    @if (m_passwordExists)
+                    {
+                        <input class="form-control bg-white text-dark" @bind="m_password" type="password" placeholder="Enter password" />
+                        <button @onclick="TryLogin" class="btn btn-primary mt-2">Login</button>
+                    }
+                    else
+                    {
+                        <input @bind="m_password" type="password" placeholder="Create password" />
+                        <button @onclick="Create" class="btn btn-success mt-2">Create</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+}
+
+@code {
+    private string m_password = string.Empty;
+    private string? m_errorMessage;
+    private bool m_isLoading = true;
+    private bool m_passwordExists = false;
+
+    /// <summary>
+    /// Called when the component is initialized.
+    /// Will make check if the password currently exists in the database.
+    /// passwordExists will get set to true when the password is found.
+    /// </summary>
+    /// <returns>Void, no return</returns>
+    protected override void OnInitialized(){
+
+        m_isLoading = true;
+        try
+        {
+            m_passwordExists = Db.CheckIfPasswordStored();
+        }catch(Exception ex)
+        {
+            m_errorMessage = ex.Message;
+        }
+        m_isLoading = false;
+    }
+
+
+    /// <summary>
+    /// Called when the user clicks the login button.
+    /// Uses database to check if the password is correct.
+    /// If password is correct, set the login state to true and navigate to the home page.
+    /// If not, set the error message to "Incorrect password."
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task TryLogin(MouseEventArgs e)
+    {
+        try
+        {
+            if (Db.ValidatePassword(m_password))
+            {
+                await Auth.SetLoginStateAsync(true);
+                Nav.NavigateTo("/");
+            }
+            else
+            {
+                m_errorMessage = "Incorrect password.";
+            }
+        }catch(Exception ex)
+        {
+            m_errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// This function is needed when a password is not set in the database.
+    /// User is asked to create a password.
+    /// If successful, set the login state to true and navigate to the home page.
+    /// If not successful, set the error message to "Something went wrong."
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task Create(MouseEventArgs e)
+    {
+        try
+        {
+            if (Db.InsertNewPassword(m_password))
+            {
+                Auth.IsLoggedIn = true;
+                await Auth.SetLoginStateAsync(true);
+                Nav.NavigateTo("/");
+            }
+            else
+            {
+                m_errorMessage = "Something went wrong.";
+            }
+        }catch(Exception ex)
+        {
+            m_errorMessage = ex.Message;
+        }
+    }
+}

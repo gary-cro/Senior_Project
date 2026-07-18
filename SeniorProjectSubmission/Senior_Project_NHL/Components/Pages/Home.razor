@@ -1,0 +1,203 @@
+﻿@*
+    *
+        Home.razor - the root of the application, where the user can view the NHL games for a selected date.
+    *
+*@
+
+@page "/"
+@inject ApiNHL m_apiNHL
+@inherits BasePageComponent
+@rendermode InteractiveServer
+
+<PageTitle>Home</PageTitle>
+@if (!m_statusLoaded) {
+    <p>Loading...</p>
+
+}else if (Auth != null && Auth.IsLoggedIn)
+{
+    <div class="row mb-1">
+        <div class="col text-end">
+            <button class="btn btn-primary btn-sm" @onclick="LogOut">Log Out</button>
+        </div>
+    </div>
+    @* Game count and calendar date control *@
+    <div class="row justify-content-center mb-3">
+        <div class="col-auto text-center">
+
+            <h1>Games (@m_games.Count)</h1>
+            <p>Date and Time Now: @m_actualDate.ToString("MM/dd/yy, hh:mm:ss tt")</p>
+
+            <input type="date" @bind="m_today" class="form-control mb-1" />
+            <button class="btn btn-primary" @onclick="GetGames">Find Games</button>
+        </div>
+    </div>
+
+    @* Next/Previous day button control *@
+    <div class="row justify-content-center mb-3">
+        <div class="col-12 text-center">
+            <button class="btn btn-primary mx-1" @onclick="PrevDayGames">&lt;</button>
+
+            <button class="btn btn-primary mx-1" @onclick="NextDayGames">></button>
+
+        </div>
+    </div>
+
+
+    @if (m_games != null && m_games.Count > 0)
+    {
+
+        @foreach (Game game in m_games)
+        {
+            @*Games scheduled on the selected date*@
+
+            <div class="container mb-3" style="max-width: 50rem;">
+                <a href="/@game.GameID" class="text-decoration-none text-reset">
+                    <div class="row align-items-center text-center border rounded p-3 shadow-sm">
+
+                        @* Away team details *@
+                        <div class="col-5">
+                            <img src="@game.AwayImgRef" alt="@game.AwayName Logo" width="60" height="60" class="mb-1" />
+                            <div><strong>@game.AwayName</strong></div>
+                            @if (game.GameState == "LIVE" || game.GameState == "CRIT" || game.GameState == "OFF")
+                            {
+                                <div>@game.AwayScore</div>
+                            }
+                        </div>
+
+                        @* Game Status *@
+                        <div class="col-2 text-center">
+                            <div class="fw-bold fs-4">@@</div>
+                            @if (game.Winner != "Undecided")
+                            {
+                                <div class="fw-bold mt-1" style="font-size: 0.9rem;">
+                                    Final
+                                </div>
+                            }else if(game.GameState == "LIVE" || game.GameState == "CRIT"){
+                                <div class="fw-bold mt-1" style="font-size: 0.9rem;">
+                                    Live Period @game.PeriodNumber
+                                </div>
+                            }else{
+                                <div class="fw-bold mt-1" style="font-size: 0.9rem;">
+                                    @game.GameDateTime.ToString("h:mm tt")
+                                </div>
+                            }
+                        </div>
+
+                        @* Home team details *@
+                        <div class="col-5">
+                            <img src="@game.HomeImgRef" alt="@game.HomeName Logo" width="60" height="60" class="mb-1" />
+                            <div><strong>@game.HomeName</strong></div>
+                            @if (game.GameState == "LIVE" || game.GameState == "CRIT" || game.GameState == "OFF"){
+                                <div>@game.HomeScore</div>
+                            }
+
+                        </div>
+
+                    </div>
+                </a>
+            </div>
+
+
+        }
+
+    }
+    else if (m_isLoading)
+    {
+        <p>Loading...</p>
+    }
+    else if (m_errorMessage is not null)
+    {
+        <p style="color:red">@m_errorMessage</p>
+    }
+    else
+    {
+        <p>No games found for this date.</p>
+    }
+}
+@code {
+    private string m_strDate = "";
+    private List<Game> m_games = new();
+    private bool m_isLoading = false;
+    private string? m_errorMessage = null;
+    private DateTime m_actualDate = DateTime.UtcNow;
+    private DateTime m_today = DateTime.UtcNow.AddHours(-4);
+
+
+    /// <summary>
+    /// Called when the user clicks the Find Games button.
+    /// Makes calls UpdateSchedule to get the m_games for the selected date.
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task GetGames(MouseEventArgs e)
+    {
+        await UpdateSchedule();
+    }
+
+    /// <summary>
+    /// Set the date to today and calls UpdateSchedule to get the games for today.
+    /// </summary>
+    /// <returns>Task, no return</returns>
+    protected override async Task OnInitializedAsync()
+    {
+        TimeZoneInfo easternZone = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
+        m_actualDate = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, easternZone);
+
+        m_today = m_actualDate;
+
+        await UpdateSchedule();
+    }
+
+    /// <summary>
+    /// Called when the ">"(Tommorow) button is clicked.
+    /// sets the date to tomorrow and calls UpdateSchedule to get the games for that date.
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task NextDayGames(MouseEventArgs e){
+        m_today = m_today.AddDays(1);
+
+        await UpdateSchedule();
+    }
+
+    /// <summary>
+    /// Called when the "<"(Yesterday) button is clicked.
+    /// sets the date to yesterday and calls UpdateSchedule to get the games for that date.
+    /// </summary>
+    /// <param name="e">Mouse click</param>
+    /// <returns>Task, no return</returns>
+    private async Task PrevDayGames(MouseEventArgs e){
+        m_today = m_today.AddDays(-1);
+
+        await UpdateSchedule();
+    }
+
+    /// <summary>
+	/// Updates the schedule by calling the API to get the games for the selected date.
+	/// List of games is cleared and re-populated with the new data.
+	/// </summary>
+	/// <returns>Task, no return</returns>
+	private async Task UpdateSchedule(){
+        //Allows to show the user that the games are loading in
+        m_isLoading = true;
+        m_errorMessage = null;
+        m_games.Clear();
+
+        try
+        {
+            /* API takes in dates as strings, the conversion is done here. */
+            m_strDate = m_today.Month + "-" + m_today.Day + "-" + m_today.Year;
+            m_games = await m_apiNHL.GetScheduleByDate(m_strDate);
+
+            if (m_games.Count == 0)
+            {
+                m_errorMessage = "No games found for this date.";
+            }
+        }
+        catch (Exception ex)
+        {
+            m_errorMessage = $"Error fetching schedule: {ex.Message}";
+        }
+        m_isLoading = false;
+    }
+}

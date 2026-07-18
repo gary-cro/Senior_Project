@@ -1,0 +1,289 @@
+﻿@*
+    *
+        TeamSelect.razor - allows the user to select a team from a dropdown list, displaying the selected team's information for the current season.
+    *
+*@
+
+@page "/TeamSelect"
+@inject ApiNHL m_apiNHL
+@inherits BasePageComponent
+
+@rendermode InteractiveServer
+
+<PageTitle>Select Team</PageTitle>
+
+@if (Auth != null && Auth.IsLoggedIn)
+{
+	<div class="row mb-1">
+		<div class="col text-end">
+			<button class="btn btn-primary btn-sm" @onclick="LogOut">Log Out</button>
+		</div>
+	</div>
+
+	<div class="container mt-2">
+
+		@* Page prompt *@
+		<div class="container-fluid">
+			<div class="row justify-content-center">
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<h1>Select a Team</h1>
+				</div>
+			</div>
+		</div>
+
+		@*
+			Allow user to select from a dropdown list of current teams
+				*Teams are sorted by name
+		*@
+		@if (m_teamsIDs != null && m_teamsIDs.Count > 0)
+		{
+			<div class="container-fluid mt-2">
+				<div class="row justify-content-center">
+					<div class="col-12 col-md-6 col-lg-4 text-center">
+						<select @bind="m_selectedTeamId" class="form-select me-2">
+							<option disabled selected value="">-- Select a Team --</option>
+							@foreach(KeyValuePair<int, string> pair in m_teamsIDs){
+								<option value="@pair.Key">@pair.Value</option>
+							}
+						</select>
+
+						<button class="btn btn-primary mt-2" @onclick="LoadTeamInfo">
+							Load Info
+						</button>
+					</div>
+				</div>
+			</div>
+		}
+
+		@if (m_teamPicked)
+		{
+			<div class="row mt-4">
+
+				@*  Icon and Name  *@
+				<div class="col-12 col-md-6 col-lg-4 text-center ">
+
+					<h4>@m_teamDisplayStats.CurrentStanding.TeamName.Default</h4>
+					<img src="@m_teamDisplayStats.CurrentStanding.TeamLogo" alt="@m_teamDisplayStats.CurrentStanding.TeamName.Default Logo" width="200" height="200" />
+
+				</div>
+
+				@*  Last Five Games Logs  *@
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<h4>Last Five Games:</h4>
+					@foreach (var game in m_teamDisplayStats.TeamSeasonSchedule.Games
+																																																																										.FindAll(g => g.GameState == "OFF")
+																																																																										.TakeLast(5)
+																																																																										.Reverse())
+					{
+						<a href="/@game.Id">
+							@game.AwayTeam.Abbrev - @game.AwayTeam.Score @@ @game.HomeTeam.Abbrev - @game.HomeTeam.Score
+						</a>
+						<br />
+					}
+
+				</div>
+
+
+				@*  Record and League Placement  *@
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<h4>Record:</h4>
+					<p><strong>@m_teamDisplayStats.CurrentStanding.Wins - @m_teamDisplayStats.CurrentStanding.Losses - @m_teamDisplayStats.CurrentStanding.OtLosses</strong></p>
+					<p><strong>Points:</strong> @m_teamDisplayStats.CurrentStanding.Points</p>
+					<p><strong>Points%</strong> @m_teamDisplayStats.CurrentStanding.PointPctg.ToString("F3").TrimStart('0')</p>
+					<p><strong>League Position:</strong> @m_teamDisplayStats.CurrentStanding.LeagueSequence@(GetPlacementSuffix(m_teamDisplayStats.CurrentStanding.LeagueSequence))</p>
+					<p><strong>Conference Position (@m_teamDisplayStats.CurrentStanding.ConferenceName):</strong> @m_teamDisplayStats.CurrentStanding.ConferenceSequence@(GetPlacementSuffix(m_teamDisplayStats.CurrentStanding.ConferenceSequence))</p>
+					<p><strong>Division Position (@m_teamDisplayStats.CurrentStanding.DivisionName):</strong> @m_teamDisplayStats.CurrentStanding.DivisionSequence@(GetPlacementSuffix(m_teamDisplayStats.CurrentStanding.DivisionSequence))</p>
+					<p>
+						<strong>Playoffs Status:</strong>
+						<span class="@(m_teamDisplayStats.CurrentStanding.WildcardSequence < 3 ? "text-success" : "text-danger")">
+							@(m_teamDisplayStats.CurrentStanding.WildcardSequence < 3 ? "In a playoff position" : "Out of a playoff position")
+						</span>
+					</p>
+					<p><strong>Home Record:</strong> @m_teamDisplayStats.CurrentStanding.HomeWins - @m_teamDisplayStats.CurrentStanding.HomeLosses - @m_teamDisplayStats.CurrentStanding.HomeOtLosses</p>
+					<p><strong>Road Record:</strong> @m_teamDisplayStats.CurrentStanding.RoadWins - @m_teamDisplayStats.CurrentStanding.RoadLosses - @m_teamDisplayStats.CurrentStanding.RoadOtLosses</p>
+				</div>
+			</div>
+
+			<div class="row mt-4">
+				@*  Goalie cards and stats  *@
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<h4 style="text-align: center">Goalies:</h4>
+					<div class="row">
+						@foreach (APIClasses.Teams.SeasonGameStats.Goalie goalie in m_teamDisplayStats.TeamPlayerRoot.Goalies)
+						{
+							<div class="col-12 mb-3">
+								<div class="card h-100">
+									<div class="card-body">
+										<img src="@goalie.Headshot" alt="@goalie.FirstName.Default @goalie.LastName.Default" width="75" height="75"/>
+										<p><a href="/Goalie/@goalie.PlayerId">Profile</a></p>
+										<p><strong>@goalie.FirstName.Default @goalie.LastName.Default:</strong></p>
+										<p><strong>Games Played:</strong> @goalie.GamesPlayed GP</p>
+										<p><strong>Record:</strong> @goalie.Wins - @goalie.Losses - @goalie.OvertimeLosses</p>
+										<p><strong>Starts:</strong> @goalie.GamesStarted</p>
+										<p><strong>SV%:</strong> @goalie.SavePercentage.ToString("F3").TrimStart('0')</p>
+										<p><strong>GAA:</strong> @goalie.GoalsAgainstAverage.ToString("F2")</p>
+										<p><strong>SA:</strong> @goalie.ShotsAgainst</p>
+									</div>
+								</div>
+							</div>
+						}
+					</div>
+				</div>
+
+				@*  Skater cards and stats  *@
+				<div class="col-12 col-md-10 col-lg-8 text-center">
+					<h4 style="text-align: center">Skaters:</h4>
+					<div class="row">
+						@foreach (APIClasses.Teams.SeasonGameStats.Skater skater in m_teamDisplayStats.TeamPlayerRoot.Skaters)
+						{
+							<div class="col-12 col-sm-6 col-md-4 mb-3">
+								<div class="card h-100">
+									<div class="card-body">
+										<img src="@skater.Headshot" alt="@skater.FirstName.Default @skater.LastName.Default" width="75" height="75" />
+										<p><a href="/Skater/@skater.PlayerId">Profile</a></p>
+										<p><strong>@skater.FirstName.Default @skater.LastName.Default:</strong></p>
+										<p><strong>Position:</strong> @skater.PositionCode</p>
+										<p><strong>Games Played: </strong> @skater.GamesPlayed</p>
+										<p><strong>Scoring:</strong> @skater.Goals G - @skater.Assists A - @(skater.Goals + skater.Assists) P</p>
+										<p><strong>+/-:</strong> @(skater.PlusMinus > 0 ? "+" : "")@skater.PlusMinus</p>
+										<p><strong>PIMs:</strong> @skater.PenaltyMinutes</p>
+										<p><strong>TOI/GP:</strong> @SecondsToMinAndSec(skater.AvgTimeOnIcePerGame)</p>
+										<p><strong>S%:</strong> @skater.ShootingPctg.ToString("P2")</p>
+									</div>
+								</div>
+							</div>
+
+						}
+					</div>
+				</div>
+			</div>
+
+
+		}
+		else if (m_isLoading)
+		{
+			@* Show user that page is loading while data is being retrieved *@
+			<div class="row mt-4 justify-content-center">
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<p>Loading...</p>
+				</div>
+			</div>
+		}
+		else if (m_errorMessage != null)
+		{
+			@* Error message shown from a thrown exception *@
+			<div class="row mt-4 justify-content-center">
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<p style="color:red">@m_errorMessage</p>
+				</div>
+			</div>
+		}
+
+	</div>
+}
+@code {
+	private Dictionary<int, string> m_teamsIDs = [];
+	private int m_selectedTeamId = -1;
+	private TeamDisplayStats m_teamDisplayStats = new();
+	private bool m_isLoading = false;
+	private bool m_teamPicked = false;
+	private string? m_errorMessage = null;
+
+	/// <summary>
+	/// Called when the page is initialized,
+	/// Calls API for the active teams IDs and names,
+	/// sorts them by name for dropdown list
+	/// </summary>
+	/// <returns>Task, no return</returns>
+	protected override async Task OnInitializedAsync(){
+		await base.OnInitializedAsync();
+		try
+		{
+			m_teamsIDs = await m_apiNHL.GetActiveTeams();
+		}
+		catch (Exception ex)
+		{
+			m_errorMessage = "ERROR: " + ex.Message;
+		}
+		/* Teams sorted by name */
+		m_teamsIDs = m_teamsIDs
+			.OrderBy(t => t.Value)
+			.ToDictionary(t => t.Key, t => t.Value);
+
+	}
+
+	/// <summary>
+	/// Based on the selected team, call the API to get the team's info
+	/// then, sort the players by their stats
+	/// Skaters: by points
+	/// Goalies: by starts
+	/// </summary>
+	/// <returns>Task, no return</returns>
+	private async Task LoadTeamInfo(){
+		if(m_selectedTeamId < 0){
+			return;
+		}
+		m_isLoading = true;
+		m_errorMessage = null;
+		m_teamDisplayStats = new();
+
+		try{
+			/*Call for team's info*/
+
+			/*
+			* Logo and Name
+			* Last 5 games
+			* League standing and season records
+			* Goalie stat cards
+			* Skater stat cards
+			*/
+			m_teamDisplayStats = await m_apiNHL.GetTeamDisplayStats(m_selectedTeamId);
+			if(m_teamDisplayStats == null){
+				throw new Exception("Team Stats Not Found.");
+			}
+			/* Skaters sorted by points this season */
+			m_teamDisplayStats.TeamPlayerRoot.Skaters = m_teamDisplayStats.TeamPlayerRoot.Skaters
+				.OrderByDescending(p => (p.Goals + p.Assists))
+				.ToList();
+
+			/* Goalies sorted by games started */
+			m_teamDisplayStats.TeamPlayerRoot.Goalies = m_teamDisplayStats.TeamPlayerRoot.Goalies
+				.OrderByDescending(g => g.GamesStarted)
+				.ToList();
+
+		}catch(Exception ex){
+			m_errorMessage = "ERROR: " + ex.Message;
+		}
+		m_isLoading = false;
+		m_teamPicked = true;
+	}
+
+	/// <summary>
+	/// Gets the suffix for the league placement number
+	/// </summary>
+	/// <param name="a_Num">placement number</param>
+	/// <returns>Placement suffix based on the number in the single digit place</returns>
+	private string GetPlacementSuffix(int a_Num){
+		switch(a_Num % 10){
+			case 1:
+				return "st";
+			case 2:
+				return "nd";
+			case 3:
+				return "rd";
+		}
+
+		return "th";
+	}  
+
+	/// <summary>
+	/// Converts seconds to minutes and seconds string
+	/// </summary>
+	/// <param name="a_Seconds">number of seconds as double</param>
+	/// <returns>Time in the mm:ss format</returns>
+	private string SecondsToMinAndSec(double a_Seconds){
+		double minutes = a_Seconds / 60;
+		double remainderSeconds = ((double)minutes - (int)minutes) * 60;
+		return (int)minutes + ":" + (int)remainderSeconds;
+	}
+}

@@ -1,0 +1,275 @@
+﻿@*
+    *
+        SkaterData.razor - displays detailed information about a specific skater.
+    *
+*@
+
+@page "/Skater/{m_playerId:int?}"
+@inject ApiNHL m_apiNHL
+@inherits BasePageComponent
+@rendermode InteractiveServer
+
+<PageTitle>@(skaterData != null ? skaterData.FirstName.Default + " " + skaterData.LastName.Default : "No player found")</PageTitle>
+
+@if (Auth != null && Auth.IsLoggedIn)
+{
+	<div class="row mb-1">
+		<div class="col text-end">
+			<button class="btn btn-primary btn-sm" @onclick="LogOut">Log Out</button>
+		</div>
+	</div>
+
+
+	<style>
+		.table-bordered-vertical td,
+		.table-bordered-vertical th {
+		border-right: 1px solid #949494;
+		}
+
+		.table-bordered-vertical td:last-child,
+		.table-bordered-vertical th:last-child {
+		border-right: none;
+		}
+	</style>
+
+	<div class="container mt-2">
+
+		<div class="container-fluid">
+			<div class="row justify-content-center">
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<h1>Player Data</h1>
+				</div>
+			</div>
+		</div>
+
+		@if(skaterData != null){
+			@* Skater Name and Image *@
+			<div class="row mt-4">
+				<div class="col-12 col-md-6 col-lg-4 text-center ">
+					<h4>@skaterData.FirstName.Default @skaterData.LastName.Default</h4>
+					<img src="@skaterData.HeroImage" alt="@skaterData.FirstName.Default @skaterData.LastName.Default" class="img-fluid mx-auto d-block" style="max-width: 100%; height: auto;" />
+				</div>
+
+				@* Name, number, height, weight, draft details, etc. *@
+				<div class="col-12 col-md-6 col-lg-4 text-center ">
+					<h4>Basic Info:</h4>
+					<p>Team: @skaterData.FullTeamName.Default</p>
+					<p>Position: @skaterData.Position</p>
+					<p>Number: @skaterData.SweaterNumber</p>
+					<p>Height: @skaterData.HeightInInches In.</p>
+					<p>Weight: @skaterData.WeightInPounds lbs (@skaterData.WeightInKilograms kg)</p>
+					<p>DOB: @skaterData.BirthDate</p>
+					<p>Home Town: @skaterData.BirthCity.Default, @skaterData.BirthCountry</p>
+					@if (skaterData.DraftDetails != null && skaterData.DraftDetails.Round > 0)
+					{
+						<p>Drafted: @skaterData.DraftDetails.Year, Round @skaterData.DraftDetails.Round, Pick #@skaterData.DraftDetails.OverallPick (@skaterData.DraftDetails.TeamAbbrev)</p>
+					}
+					else
+					{
+						<p>Drafted: Undrafted</p>
+					}
+				</div>
+				@* Skater's awards *@
+				<div class="col-12 col-md-6 col-lg-4 text-center ">
+					<h4>Awards:</h4>
+					@if(skaterData.Awards != null){
+						@if (skaterData.Awards.Count <= 0)
+						{
+							<p>No Awards.</p>
+						}
+						@foreach (APIClasses.SkaterInfo.Award award in skaterData.Awards)
+						{
+							<p> @award.Trophy.Default: </p>
+							@foreach (var year in award.Seasons)
+							{
+								<p>@year.SeasonId.ToString().Insert(4, " - ")</p>
+							}
+							
+						}
+					}else{
+						<p>No Awards.</p>
+					}
+				</div>
+			</div>
+
+
+			<div class="row mt-4">
+				<div class="col-12 text-center">
+					@* Single row table showing a skater's career totals *@
+					<h4 style="text-align: center">Career Totals:</h4>
+					<div class=" table table-responsive" style="width: 100%">
+						<table class="table table-striped table-bordered-vertical">
+							<thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+								<tr>
+									<th>GP</th>
+									<th>G</th>
+									<th>A</th>
+									<th>P</th>
+									<th>S</th>
+									<th>TOI/GP</th>
+									<th>PIMs</th>
+									<th>FO%</th>
+									<th>+/-</th>
+									<th>S%</th>
+									<th>PPP</th>
+									<th>SHP</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<td>@skaterData.CareerTotals.RegularSeason.GamesPlayed</td>
+									<td>@skaterData.CareerTotals.RegularSeason.Goals</td>
+									<td>@skaterData.CareerTotals.RegularSeason.Assists</td>
+									<td>@skaterData.CareerTotals.RegularSeason.Points</td>
+									<td>@skaterData.CareerTotals.RegularSeason.Shots</td>
+									<td>@skaterData.CareerTotals.RegularSeason.AvgToi</td>
+									<td>@skaterData.CareerTotals.RegularSeason.Pim</td>
+									<td>@skaterData.CareerTotals.RegularSeason.FaceoffWinningPctg.ToString("P2")</td>
+									<td>@skaterData.CareerTotals.RegularSeason.PlusMinus</td>
+									<td>@skaterData.CareerTotals.RegularSeason.ShootingPctg.ToString("P2")</td>
+									<td>@skaterData.CareerTotals.RegularSeason.PowerPlayPoints</td>
+									<td>@skaterData.CareerTotals.RegularSeason.ShorthandedPoints</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</div>
+
+			<div class="row mt-4">
+				<div class="col-12">
+					@* Multi-row table Skater's totals by seasons and game type (regular or playoffs) *@
+					<h4 style="text-align: center">Season Totals:</h4>
+					<div class=" table table-responsive" style="width: 100%">
+						<div style="max-height: 400px; overflow-y: auto;">
+							<table class="table table-striped table-bordered-vertical">
+								<thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+									<tr>
+										<th>Season</th>
+										<th>Team</th>
+										<th>Type</th>
+										<th>GP</th>
+										<th>G</th>
+										<th>A</th>
+										<th>P</th>
+										<th>S</th>
+										<th>TOI/GP</th>
+										<th>PIMs</th>
+										<th>FO%</th>
+										<th>+/-</th>
+										<th>S%</th>
+										<th>PPP</th>
+										<th>SHP</th>
+									</tr>
+								</thead>
+								<tbody>
+									@foreach (APIClasses.SkaterInfo.SeasonTotal season in skaterData.SeasonTotals)
+									{
+										@if (season.LeagueAbbrev != "NHL")
+										{
+											continue;
+										}
+										<tr>
+											<td>@season.Season.ToString().Insert(4, " - ")</td>
+											<td>@season.TeamName.Default</td>
+											<td>@(season.GameTypeId == 2 ? "Regular" : season.GameTypeId == 3 ? "Playoffs" : "N/A")</td>
+											<td>@season.GamesPlayed</td>
+											<td>@season.Goals</td>
+											<td>@season.Assists</td>
+											<td>@season.Points</td>
+											<td>@season.Shots</td>
+											<td>@season.AvgToi</td>
+											<td>@season.Pim</td>
+											<td>@(season.FaceoffWinningPctg == null ? "0%" : season.FaceoffWinningPctg.Value.ToString("P2"))</td>
+											<td>@season.PlusMinus</td>
+											<td>@(season.ShootingPctg == null ? "0%" : season.ShootingPctg.Value.ToString("P2"))</td>
+											<td>@season.PowerPlayPoints</td>
+											<td>@season.ShorthandedPoints</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="row mt-4">
+				<div class="col-12">
+					@* Multi-row table showing skater's stats from the last 5 games *@
+					<h4 style="text-align: center">Last 5 Games:</h4>
+					<div class=" table table-responsive" style="width: 100%">
+						<div style="max-height: 400px; overflow-y: auto;">
+							<table class="table table-striped table-bordered-vertical">
+								<thead>
+									<tr>
+										<th>Game</th>
+										<th>G</th>
+										<th>A</th>
+										<th>P</th>
+										<th>S</th>
+										<th>TOI</th>
+										<th>PPG</th>
+										<th>SHG</th>
+										<th>PIM</th>
+										<th>+/-</th>
+										<th>Shifts</th>
+									</tr>
+								</thead>
+								<tbody>
+									@foreach (APIClasses.SkaterInfo.Last5Game stat in skaterData.Last5Games)
+									{
+										<tr>
+											<td><a href="/@stat.GameId">@(stat.HomeRoadFlag == "H" ? "VS." : "@") @stat.OpponentAbbrev</a></td>
+											<td>@stat.Goals</td>
+											<td>@stat.Assists</td>
+											<td>@stat.Points</td>
+											<td>@stat.Shots</td>
+											<td>@stat.Toi</td>
+											<td>@stat.PowerPlayGoals</td>
+											<td>@stat.ShorthandedGoals</td>
+											<td>@stat.Pim</td>
+											<td>@stat.PlusMinus</td>
+											<td>@stat.Shifts</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+			</div>
+
+
+		}else if(skaterData == null){
+			@* Notify user no data was able to be retrieved. *@
+			<div class="row justify-content-center">
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<p style="color: red">No player found</p>
+				</div>
+			</div>
+		}
+
+
+	</div>
+}
+@code {
+	[Parameter]
+	public int m_playerId { get; set; } = 0;
+
+	private APIClasses.SkaterInfo.SkaterInformation? skaterData = new();
+
+	/// <summary>
+	/// Called when the component is initialized.
+	/// Calls the API to get a skater's data.
+	/// </summary>
+	/// <returns>Task, no return</returns>
+	protected override async Task OnParametersSetAsync(){
+		try
+		{
+			skaterData = await m_apiNHL.GetSkaterStats(m_playerId);
+		}catch{
+			skaterData = null;
+		}
+	}
+}

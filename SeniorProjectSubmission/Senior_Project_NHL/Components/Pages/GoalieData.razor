@@ -1,0 +1,265 @@
+﻿@*
+    *
+        GoalieData.razor - displays the stats for a selected goalie.
+    *
+*@
+
+@page "/Goalie/{m_playerId:int?}"
+@inject ApiNHL m_apiNHL
+@inherits BasePageComponent
+@rendermode InteractiveServer
+
+<PageTitle>@(m_skaterData != null ? m_skaterData.FirstName.Default + " " + m_skaterData.LastName.Default : "No player found")</PageTitle>
+
+@if (Auth != null && Auth.IsLoggedIn)
+{
+	<div class="row mb-1">
+		<div class="col text-end">
+			<button class="btn btn-primary btn-sm" @onclick="LogOut">Log Out</button>
+		</div>
+	</div>
+
+	<style>
+		.table-bordered-vertical td,
+		.table-bordered-vertical th {
+		border-right: 1px solid #949494;
+		}
+
+		.table-bordered-vertical td:last-child,
+		.table-bordered-vertical th:last-child {
+		border-right: none;
+		}
+	</style>
+
+	<div class="container mt-2">
+
+		<div class="container-fluid">
+			<div class="row justify-content-center">
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<h1>Goalie Data</h1>
+				</div>
+			</div>
+		</div>
+
+		@if (m_skaterData != null)
+		{
+			@* Basic Information on the goalie *@
+			<div class="row mt-4">
+				@* Name and Picture *@
+				<div class="col-12 col-md-6 col-lg-4 text-center ">
+					<h4>@m_skaterData.FirstName.Default @m_skaterData.LastName.Default</h4>
+					<img src="@m_skaterData.HeroImage" alt="@m_skaterData.FirstName.Default @m_skaterData.LastName.Default" class="img-fluid mx-auto d-block" style="max-width: 100%; height: auto;" />
+				</div>
+
+				@* Name, number, height, weight, draft details, etc. *@
+				<div class="col-12 col-md-6 col-lg-4 text-center ">
+					<h4>Basic Info:</h4>
+					<p>Team: @m_skaterData.FullTeamName.Default</p>
+					<p>Position: @m_skaterData.Position</p>
+					<p>Number: @m_skaterData.SweaterNumber</p>
+					<p>Height: @m_skaterData.HeightInInches In.</p>
+					<p>Weight: @m_skaterData.WeightInPounds lbs (@m_skaterData.WeightInKilograms kg)</p>
+					<p>DOB: @m_skaterData.BirthDate</p>
+					<p>Home Town: @m_skaterData.BirthCity.Default, @m_skaterData.BirthCountry</p>
+					@if (m_skaterData.DraftDetails != null && m_skaterData.DraftDetails.Round > 0)
+					{
+						<p>Drafted: @m_skaterData.DraftDetails.Year, Round @m_skaterData.DraftDetails.Round, Pick #@m_skaterData.DraftDetails.OverallPick (@m_skaterData.DraftDetails.TeamAbbrev)</p>
+					}
+					else
+					{
+						<p>Drafted: Undrafted</p>
+					}
+				</div>
+				@* Awards Goalie has won *@
+				<div class="col-12 col-md-6 col-lg-4 text-center ">
+					<h4>Awards:</h4>
+					@if(m_skaterData.Awards != null){
+						@if (m_skaterData.Awards.Count <= 0)
+						{
+							<p>No Awards.</p>
+						}
+						@foreach (APIClasses.GoalieInfo.Award award in m_skaterData.Awards)
+						{
+							<p>@award.Trophy.Default: </p>
+							@foreach(var year in award.Seasons){
+								<p>@year.SeasonId.ToString().Insert(4, " - ") </p>
+							}
+							
+						}
+					}else{
+						<p>No Awards.</p>
+					}
+				</div>
+			</div>
+
+
+			<div class="row mt-4">
+				@* Single row table showing the Goalie's career averages *@
+				<div class="col-12 text-center">
+					<h4 style="text-align: center">Career Totals:</h4>
+					<div class=" table table-responsive" style="width: 100%">
+						<table class="table table-striped table-bordered-vertical">
+							<thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+								<tr>
+									<th>GP</th>
+									<th>GS</th>
+									<th>W</th>
+									<th>L</th>
+									<th>OTL</th>
+									<th>SV%</th>
+									<th>GAA</th>
+									<th>SO</th>
+									<th>SA</th>
+									<th>GA</th>
+									<th>TOI</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr>
+									<td>@m_skaterData.CareerTotals.RegularSeason.GamesPlayed</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.GamesStarted</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.Wins</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.Losses</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.OtLosses</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.SavePctg.ToString("F3").TrimStart('0')</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.GoalsAgainstAvg</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.Shutouts</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.ShotsAgainst</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.GoalsAgainst</td>
+									<td>@m_skaterData.CareerTotals.RegularSeason.TimeOnIce</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</div>
+
+			<div class="row mt-4">
+				<div class="col-12">
+					@* Multi-row table showing a goalie's averages by season, and game type (regular or playoffs) *@
+					<h4 style="text-align: center">Season Totals:</h4>
+					<div class=" table table-responsive" style="width: 100%">
+						<div style="max-height: 400px; overflow-y: auto;">
+							<table class="table table-striped table-bordered-vertical">
+								<thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+									<tr>
+										<th>Season</th>
+										<th>Team</th>
+										<th>Type</th>
+										<th>GP</th>
+										<th>GS</th>
+										<th>W</th>
+										<th>L</th>
+										<th>OTL</th>
+										<th>SV%</th>
+										<th>GAA</th>
+										<th>SO</th>
+										<th>SA</th>
+										<th>GA</th>
+										<th>TOI</th>
+									</tr>
+								</thead>
+								<tbody>
+									@foreach (APIClasses.GoalieInfo.SeasonTotal season in m_skaterData.SeasonTotals)
+									{
+										@if(season.LeagueAbbrev != "NHL"){
+											continue;
+										}
+										<tr>
+											<td>@season.Season.ToString().Insert(4, " - ")</td>
+											<td>@season.TeamName.Default</td>
+											<td>@(season.GameTypeId == 2 ? "Regular" : season.GameTypeId == 3 ? "Playoffs" : "N/A")</td>
+											<td>@season.GamesPlayed</td>
+											<td>@season.GamesStarted</td>
+											<td>@season.Wins</td>
+											<td>@season.Losses</td>
+											<td>@season.OtLosses</td>
+											<td>@((season.SavePctg.HasValue ? season.SavePctg.Value : 0.000).ToString("F3").TrimStart('0'))</td>
+											<td>@season.GoalsAgainstAvg</td>
+											<td>@season.Shutouts</td>
+											<td>@season.ShotsAgainst</td>
+											<td>@season.GoalsAgainst</td>
+											<td>@season.TimeOnIce</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="row mt-4">
+				<div class="col-12">
+					@* Multi-row table showing the stats from the goalies last 5 games (can be less if played less than 5) *@
+					<h4 style="text-align: center">Last 5 Games:</h4>
+					<div class=" table table-responsive" style="width: 100%">
+						<div style="max-height: 400px; overflow-y: auto;">
+							<table class="table table-striped table-bordered-vertical">
+								<thead>
+									<tr>
+										<th>Game</th>
+										<th>Result</th>
+										<th>SA</th>
+										<th>GA</th>
+										<th>SV%</th>
+										<th>TOI</th>
+									</tr>
+								</thead>
+								<tbody>
+									@foreach (APIClasses.GoalieInfo.Last5Game stat in m_skaterData.Last5Games)
+									{
+										<tr>
+											<td><a href="/@stat.GameId">@(stat.HomeRoadFlag == "H" ? "VS." : "@") @stat.OpponentAbbrev</a></td>
+											<td>@stat.Decision</td>
+											<td>@stat.ShotsAgainst</td>
+											<td>@stat.GoalsAgainst</td>
+											<td>@stat.SavePctg.ToString("F3").TrimStart('0')</td>
+											<td>@stat.Toi</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+			</div>
+
+
+		}
+		else if (m_skaterData == null)
+		{
+			@* No player found, show error message *@
+			<div class="row justify-content-center">
+				<div class="col-12 col-md-6 col-lg-4 text-center">
+					<p style="color: red">No player found</p>
+				</div>
+			</div>
+		}
+
+
+	</div>
+}
+@code {
+	[Parameter]
+	public int m_playerId { get; set; } = 0;
+
+	private APIClasses.GoalieInfo.GoalieInformation? m_skaterData = new();
+
+	/// <summary>
+	/// Called when the component is initialized.
+	/// Calls the API to get the goalie's stats.
+	/// </summary>
+	/// <returns>Task, no return</returns>
+	protected override async Task OnParametersSetAsync()
+	{
+		try
+		{
+			m_skaterData = await m_apiNHL.GetGoalieStats(m_playerId);
+		}
+		catch
+		{
+			m_skaterData = null;
+		}
+	}
+}

@@ -1,0 +1,189 @@
+﻿@*
+    *
+        ModelEval.razor - allows the user to evaluate the model's predictions on NHL games.
+    *
+*@
+
+@page "/Model_Evaluation"
+@inject ApiNHL m_apiNHL
+@inject Database db
+@inherits BasePageComponent
+
+@rendermode InteractiveServer
+
+<PageTitle>Model Evaluation</PageTitle>
+
+@if (Auth != null && Auth.IsLoggedIn)
+{
+	<div class="row mb-1">
+		<div class="col text-end">
+			<button class="btn btn-primary btn-sm" @onclick="LogOut">Log Out</button>
+		</div>
+	</div>
+
+	<div class="row justify-content-center mb-3">
+		<div class="col-12 col-md-6 col-lg-4 text-center">
+			<h4>Model Evaluation</h4>
+		</div>
+	</div>
+
+	@*	
+		- Shows notice if model is not ready for evaluation
+		- Allows the user to evaluate the model if it is ready
+	*@
+	<div class="row justify-content-center mb-3">
+		<div class="col-12 col-md-6 col-lg-4 text-center">
+			@if (isUpdating)
+			{
+				<div class="fw-bold text-danger">
+					Model is currently being updated. Please wait.
+				</div>
+			}
+			else
+			{
+				<p>Click the button below to evaluate the model on games from the 2024-2025 NHL season.</p>
+				<p>This will take a few seconds.</p>
+				<button class="btn btn-secondary" @onclick="Evaluate">Evaluate Model</button>
+			}
+		</div>
+	</div>
+
+	@*	
+		- Shows the results of the evaluation
+		- Shows the model's accuracy and average confidence scores
+	*@
+	<div class="row justify-content-center mb-3">
+		<div class="col-12 col-md-6 col-lg-4 text-center">
+			@if(m_errorMessage == null && m_loading){
+				<p>Loading...</p>
+			}
+			else if (m_errorMessage == null && m_Evaluation_Games != null && m_Evaluation_Games.Count > 0)
+			{
+				<p>Model is @m_numCorrect / @m_numGames = @m_accuracyPctg.ToString("P2")</p>
+				<p>Home Team Wins: @m_numHomeWins / @m_numGames = @m_homeWinPctg.ToString("P2")</p>
+				<p>Average confidence score when correct: (@(m_correctScoreAvg))</p>
+				<p>Average confidence score when wrong: (@(m_wrongScoreAvg))</p>
+				@if(m_correctScoreAvg > m_wrongScoreAvg){
+					<p>Model has more confidence in predictions that are correct</p>
+				}
+				else if (m_correctScoreAvg < m_wrongScoreAvg)
+				{
+					<p>Model has more confidence in predictions that are wrong</p>
+				}else{
+					<p>Model has equal confidence in predictions that are right and wrong</p>
+				}
+
+			}
+			else if (m_errorMessage != null)
+			{
+				<p style="color:red">@m_errorMessage, please try reloading the page</p>
+			}
+		</div>
+	</div>
+}
+@code {
+	List<Senior_Project_NHL.GameData> m_Evaluation_Games = new List<Senior_Project_NHL.GameData>();
+
+	private bool m_loading = false;
+	private int m_numGames = 0;
+	private int m_numCorrect = 0;
+	private int m_numHomeWins = 0;
+	private float m_homeWinPctg = 0;
+	private float m_accuracyPctg = 0;
+	private float m_correctScoreSum = 0;
+	private float m_wrongScoreSum = 0;
+	private float m_correctScoreAvg = 0;
+	private float m_wrongScoreAvg = 0;
+	private string? m_errorMessage = null;
+
+	/// <summary>
+	/// Activated when the user clicks the "Evaluate Model" button.
+	/// Runs the model evaluation on the 2024 NHL season games.
+	/// 
+	/// </summary>
+	/// <param name="e"></param>
+	/// <returns></returns>
+	private async Task Evaluate(MouseEventArgs e)
+	{
+		Predictor predictor = new Predictor();
+		GamePrediction gamePrediction = new();
+		m_numGames = 0;
+		m_numCorrect = 0;
+		m_loading = true;
+		StateHasChanged();
+
+		try
+		{
+			m_Evaluation_Games = await Task.Run(() => db.LoadGameData(true));
+
+			/*Going through each game in the evaluation set and checking if the model was correct, also taking note of confidence scores*/
+			int gameCount = m_Evaluation_Games.Count;
+			foreach (Senior_Project_NHL.GameData game in m_Evaluation_Games)
+			{
+				gamePrediction = predictor.PredictGameOutcome(game);
+				m_numHomeWins += game.HomeWin == true ? 1 : 0;
+				if (gamePrediction.PredictedWin == game.HomeWin)
+				{
+					m_numCorrect++;
+					m_correctScoreSum += Math.Abs(gamePrediction.Score);
+				}
+				else
+				{
+					m_wrongScoreSum += Math.Abs(gamePrediction.Score);
+				}
+				m_numGames++;
+			}
+		}
+		catch(Exception ex)
+		{
+			m_errorMessage = ex.Message;
+			return;
+		}
+
+		/*Calculating the accuracy percentage and average scores*/
+		m_accuracyPctg = (float)m_numCorrect / m_numGames;
+		m_correctScoreAvg = m_correctScoreSum / m_numGames;
+		m_wrongScoreAvg = m_wrongScoreSum / m_numGames;
+		m_homeWinPctg = (float)m_numHomeWins / m_numGames;
+		m_loading = false;
+		StateHasChanged();
+	}
+
+	private bool isUpdating = false;
+	private bool hasInitialized = false;
+
+	/// <summary>
+	/// Called after first UI update.
+	/// Will check if the model is updating.
+	/// </summary>
+	/// <param name="firstRender"></param>
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender && !hasInitialized)
+		{
+			hasInitialized = true;
+			/* InvokeAsync
+			 * to allow user to hit button without them needing to reload page */
+			_ = InvokeAsync(CheckIfUpdating);
+		}
+	}
+
+	/// <summary>
+	/// Checks if the model is updating by asking Updater class.
+	/// Changes the state of isUpdating to true if it is updating.
+	/// </summary>
+	/// <returns>Task, no return</returns>
+	private async Task CheckIfUpdating()
+	{
+		isUpdating = Updater.IsUpdating();
+		StateHasChanged();
+
+		while (isUpdating)
+		{
+			/* Check every 2 seconds */
+			await Task.Delay(2000);
+			isUpdating = Updater.IsUpdating();
+			StateHasChanged();
+		}
+	}
+}

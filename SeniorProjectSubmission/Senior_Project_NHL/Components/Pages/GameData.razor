@@ -1,0 +1,988 @@
+﻿@*
+    *
+        GameData.razor 
+                       - displays NHL game previews and box scores depending on the game state.
+                       - Shows game data, player stats, and game predictions.
+    *
+*@
+
+
+@page "/{m_gameId:int?}"
+@inject ApiNHL m_apiNHL
+@inject Database db
+@inherits BasePageComponent
+@rendermode InteractiveServer
+
+<PageTitle>@(m_FullBox != null ? m_FullBox.Away.Name + " @ " + m_FullBox.Home.Name : "No Game Found")</PageTitle>
+<style>
+    .table td {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    }
+
+    .table-bordered-vertical td,
+    .table-bordered-vertical th {
+    border-right: 1px solid #949494;
+    }
+
+    .table-bordered-vertical td:last-child,
+    .table-bordered-vertical th:last-child {
+    border-right: none;
+    }
+</style>
+
+@if (Auth != null && Auth.IsLoggedIn && m_errorMessage == null)
+{
+    <div class="row mb-1">
+        <div class="col text-end">
+            <button class="btn btn-primary btn-sm" @onclick="LogOut">Log Out</button>
+        </div>
+    </div>
+
+    <div class="row mb-1 justify-content-center">
+        <div class="col text-center">
+
+            <h3>Game Box Score</h3>
+            @*********************** Game State ***********************@
+            @if (m_FullBox != null)
+            {
+                if (m_FullBox.GameState == "FUT") {
+                    <h4>Game has not started</h4>
+                }
+                else if (m_FullBox.GameState == "PRE")
+                {
+                    <h4>Game is about to start</h4>
+                }
+                else if (m_FullBox.GameState == "LIVE" || m_FullBox.GameState == "CRIT")
+                {
+                    <h4>Game is LIVE (Period @m_FullBox.Period @m_FullBox.Time)</h4>
+                }
+                else if (m_FullBox.GameState == "OFF" || m_FullBox.GameState == "FINAL")
+                {
+                    <h4>Final</h4>
+                }
+                else
+                {
+                    <h4>No game found for @m_gameId</h4>
+                }
+                <h4>@m_FullBox.GameDate.Month/@m_FullBox.GameDate.Day/@m_FullBox.GameDate.Year</h4>
+                @***********************************************************************************@
+            }
+
+        </div>
+    </div>
+
+
+    @************************************************ Live or past game boxscore ***************************************************@
+    @if (m_FullBox != null && (m_FullBox.GameState == "LIVE" || m_FullBox.GameState == "OFF" || m_FullBox.GameState == "FINAL" || m_FullBox.GameState == "CRIT") && m_FullBox.Home != null && m_FullBox.Away != null)
+    {
+        <div class="container mt-3">
+            <div class="row">
+                <div class="col text-center">
+                    <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="100" height="100" />
+                    <h2>@m_FullBox.Away.Name</h2>
+                    <p><strong>Goals:</strong> @m_FullBox.Away.Goals</p>
+                    <p><strong>Shots on Goal:</strong> @m_FullBox.Away.Sog</p>
+                    <p><strong>Faceoff Win %:</strong> @((((float)m_FullBox.Away.PxPStats.FaceOffWins / m_FullBox.Away.PxPStats.TotalFaceOffs) * 100).ToString("F2"))%</p>
+                    <p><strong>Power Play %:</strong> @m_FullBox.Away.PowerPlayPctg.ToString("F2")%</p>
+                    <p><strong>Penalty Minutes:</strong> @m_FullBox.Away.Pims</p>
+                    <p><strong>Hits:</strong> @m_FullBox.Away.Hits</p>
+                    <p><strong>Blocks:</strong> @m_FullBox.Away.Blocks</p>
+                </div>
+
+                <div class="col d-flex align-items-center justify-content-center">
+                    <h2>VS</h2>
+                </div>
+
+                <div class="col text-center">
+                    <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="100" height="100" />
+                    <h2>@m_FullBox.Home.Name</h2>
+                    <p><strong>Goals:</strong> @m_FullBox.Home.Goals</p>
+                    <p><strong>Shots on Goal:</strong> @m_FullBox.Home.Sog</p>
+                    <p><strong>Faceoff Win %:</strong> @((((float)m_FullBox.Home.PxPStats.FaceOffWins / m_FullBox.Home.PxPStats.TotalFaceOffs) * 100).ToString("F2"))%</p>
+                    <p><strong>Power Play %:</strong> @m_FullBox.Home.PowerPlayPctg.ToString("F2")%</p>
+                    <p><strong>Penalty Minutes:</strong> @m_FullBox.Home.Pims</p>
+                    <p><strong>Hits:</strong> @m_FullBox.Home.Hits</p>
+                    <p><strong>Blocks:</strong> @m_FullBox.Home.Blocks</p>
+                </div>
+            </div>
+        </div>
+    }
+    @************************************************ Future game: show team averages ***************************************************@
+    else if (m_FullBox != null && (m_FullBox.GameState == "FUT" || m_FullBox.GameState == "PRE") && m_FullBox.Home != null && m_FullBox.Away != null)
+    {
+        <div class="container mt-3">
+            <div class="row">
+                <div class="col text-center">
+                    <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="100" height="100" />
+                    <h2>@m_FullBox.Away.Name</h2>
+                    <p><strong>Goals Per Game:</strong> @m_gameData.AwayAvgGoals.ToString("F2")</p>
+                    <p><strong>Shots on Goal per Game:</strong> @m_gameData.AwayAvgSog.ToString("F2")</p>
+                    <p><strong>Faceoff Win %:</strong> @((m_gameData.AwayFaceoffPctg * 100).ToString("F2"))%</p>
+                    <p><strong>Power Play % average:</strong> @m_gameData.AwayPowerPlayPctg.ToString("F2")%</p>
+                    <p><strong>Penalty Minutes per game:</strong> @m_gameData.AwayPimsAvg.ToString("F2")</p>
+                    <p><strong>Win %:</strong> @m_gameData.AwayWinPctg.ToString("P2")</p>
+                    <p><strong>Blocks per game:</strong> @m_gameData.AwayBlocksAvg.ToString("F2")</p>
+                    <p><strong>Goals Allowed per Game:</strong> @m_gameData.AwayGAAvg.ToString("F2")</p>
+                </div>
+
+                <div class="col d-flex align-items-center justify-content-center">
+                    <h2>VS</h2>
+                </div>
+
+                <div class="col text-center">
+                    <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="100" height="100" />
+                    <h2>@m_FullBox.Home.Name</h2>
+                    <p><strong>Goals Per Game:</strong> @m_gameData.HomeAvgGoals.ToString("F2")</p>
+                    <p><strong>Shots on Goal per Game:</strong> @m_gameData.HomeAvgSog.ToString("F2")</p>
+                    <p><strong>Faceoff Win %:</strong> @((m_gameData.HomeFaceoffPctg*100).ToString("F2"))%</p>
+                    <p><strong>Power Play % average:</strong> @m_gameData.HomePowerPlayPctg.ToString("F2")%</p>
+                    <p><strong>Penalty Minutes per game:</strong> @m_gameData.HomePimsAvg.ToString("F2")</p>
+                    <p><strong>Win %:</strong> @m_gameData.HomeWinPctg.ToString("P2")</p>
+                    <p><strong>Blocks per game:</strong> @m_gameData.HomeBlocksAvg.ToString("F2")</p>
+                    <p><strong>Goals Allowed per Game:</strong> @m_gameData.HomeGAAvg.ToString("F2")</p>
+                </div>
+            </div>
+        </div>
+
+    }
+    @************************************************ No game found ***************************************************@
+    else if (m_FullBox != null && m_FullBox.GameState == "FUT" && m_FullBox.Home == null && m_FullBox.Away == null)
+    {
+        <PageTitle>Game Not Found</PageTitle>
+        <p>No game found for @m_gameId</p>
+    }
+    else if (m_FullBox != null && m_FullBox.GameState == "NONE")
+    {
+        <PageTitle>Game Not Found</PageTitle>
+        <p>None.</p>
+    }
+
+
+    <div class="row mt-3 justify-content-center">
+
+        @********************* Post game recap *******************************************@
+        <div class="col-12 col-lg-4 text-center p-3">
+            @if (m_FullBox != null && m_GameVideo.Length > 0 && m_FullBox.GameState == "OFF")
+            {
+                <div class="ratio ratio-16x9 mx-auto" style="max-width: 100%;">
+                    <iframe src="@m_GameVideo" allowfullscreen></iframe>
+                </div>
+            }
+        </div>
+
+        @*------------------------------ Game predictions and post game expected results, don't show during model update ----------------------------*@
+        @if (!Updater.IsUpdating() && m_FullBox?.Home != null && m_FullBox?.Away != null && m_FullBox.GameState != "NONE")
+        {
+            <div class="col-12 col-lg-4 text-center p-3">
+                <div class="prediction mb-3">
+
+                    @if (m_gameId.HasValue && ((int)m_gameId.Value / 1000000) >= 2005)
+                    {
+                        <p class="fw-bold">Predicted winner:</p>
+                        @if (m_gamePrediction.PredictedWin)
+                        {
+                            <p class="text-break">
+                                @m_FullBox.Home.Name (Probability: @m_gamePrediction.Probability.ToString("P2")) (Score: @m_gamePrediction.Score)
+                            </p>
+                        }
+                        else
+                        {
+                            <p class="text-break">
+                                @m_FullBox.Away.Name (Probability: @((1 - m_gamePrediction.Probability).ToString("P2"))) (Score: @m_gamePrediction.Score)
+                            </p>
+                        }
+                    }
+                </div>
+
+                @if (m_gameId.HasValue && ((int)m_gameId.Value / 1000000) >= 2005 && m_homeScorePrediction != null && m_awayScorePrediction != null)
+                {
+                    <div class="scorePrediction mb-3">
+                        <p class="fw-bold">Predicted Score:</p>
+                        <p class="text-break">
+                            Home (@m_FullBox.Home.Name) - @m_homeScorePrediction.Score,
+                            Away (@m_FullBox.Away.Name) - @m_awayScorePrediction.Score
+                        </p>
+                    </div>
+                }
+
+                @if (m_fullBoxscoreData != null && m_dtw_prediction != null && m_FullBox.GameState == "OFF")
+                {
+                    <div class="deserveToWin mb-3">
+                        <p class="fw-bold">Deserved to win:</p>
+                        @if (m_dtw_prediction.PredictedWin)
+                        {
+                            <p class="text-break">@m_FullBox.Home.Name (@m_dtw_prediction.Probability.ToString("P2")) (Score: @m_dtw_prediction.Score)</p>
+                        }
+                        else
+                        {
+                            <p class="text-break">@m_FullBox.Away.Name (@((1 - m_dtw_prediction.Probability).ToString("P2"))) (Score: @m_dtw_prediction.Score)</p>
+                        }
+                    </div>
+
+                    @if (m_homeGFx != null && m_awayGFx != null)
+                    {
+                        <div class="GFx">
+                            <p class="fw-bold">Post Game expected goals for (GFx):</p>
+                            <p class="text-break">Home (@m_FullBox.Home.Name) - @m_homeGFx.Score, Away (@m_FullBox.Away.Name) - @m_awayGFx.Score</p>
+                        </div>
+                    }
+                }
+            </div>
+
+            @* ------------------------------------- Game Betting Odds - From DraftKings -----------------------------------------*@
+            <div class="col-12 col-lg-4 text-center p-3">
+                @if (m_gameBettingOdds.HomeOdds.Count > 0 && m_gameBettingOdds.AwayOdds.Count > 0)
+                {
+                    <div class="card border-dark p-3">
+                        <p class="fw-bold">Betting Odds from @m_gameBettingOdds.BettingPartner:</p>
+                        <div class="row">
+                            <div class="col">
+                                <p class="fw-bold">@m_FullBox.Away.Name</p>
+                                @foreach (var awayOdd in m_gameBettingOdds.AwayOdds)
+                                {
+                                    @if(awayOdd.Key.ToLower().Contains("over under")){
+                                        <p>@awayOdd.Key:</p>
+                                        @foreach (var odd in awayOdd.Value)
+                                        {
+                                            <p>@(odd > 0 ? "+" : "")@odd</p>
+                                        }
+                                    }
+                                }
+                            </div>
+                            <div class="col">
+                                <p class="fw-bold">@m_FullBox.Home.Name</p>
+                                @foreach (var homeOdd in m_gameBettingOdds.HomeOdds)
+                                {
+                                    @if(homeOdd.Key.ToLower().Contains("over under")){
+                                        <p>@homeOdd.Key:</p>
+                                        @foreach (var odd in homeOdd.Value)
+                                        {
+                                            <p>@(odd > 0 ? "+" : "")@odd</p>
+                                        }
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="col-12 text-center">
+                <p>@(Updater.IsUpdating() ? "Model is Updating. Please Refresh in a moment." : "Loading...")</p>
+            </div>
+        }
+    </div>
+
+    @if (!m_rosterLoaded)
+    {
+        <div class="row mb-3 gx-5">
+            <div class="col text-center">
+                <p style="color: red">Loading rosters...</p>
+            </div>
+        </div>
+    }
+
+    @*Live or post game rosters and player game stats*@
+    @if (m_FullBox != null && (m_FullBox.GameState == "LIVE" || m_FullBox.GameState == "OFF" || m_FullBox.GameState == "FINAL" || m_FullBox.GameState == "CRIT") && m_FullBox.Home != null && m_FullBox.Away != null && m_rosterLoaded)
+    {
+        <div class="row mb-3 gx-5">
+            @* ------------------------------------- AWAY TEAM -----------------------------------------*@
+            <div class="col-md-6 text-center">
+
+                @* ------------------------------------- Away Forwards -----------------------------------------*@
+                <h4>@m_FullBox.Away.Name Forwards <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>G</td>
+                                <td>A</td>
+                                <td>P</td>
+                                <td>+/-</td>
+                                <td>Blocks</td>
+                                <td>Hits</td>
+                                <td>SOG</td>
+                                <td>Faceoff%</td>
+                                <td>PIM</td>
+                                <td>TOI</td>
+                                <td>PPG</td>
+                                <td>Takeaways</td>
+                                <td>Giveaways</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Boxscore.Forward awayForwards in m_FullBox.Away.Skaters)
+                            {
+                                <tr>
+                                    <td><a href="/Skater/@awayForwards.PlayerId">@awayForwards.Name.Default</a></td>
+                                    <td>@awayForwards.SweaterNumber</td>
+                                    <td>@awayForwards.Position</td>
+                                    <td>@awayForwards.Goals</td>
+                                    <td>@awayForwards.Assists</td>
+                                    <td>@awayForwards.Points</td>
+                                    <td>@awayForwards.PlusMinus</td>
+                                    <td>@awayForwards.BlockedShots</td>
+                                    <td>@awayForwards.Hits</td>
+                                    <td>@awayForwards.Sog</td>
+                                    <td>@awayForwards.FaceoffWinningPctg.ToString("P2")</td>
+                                    <td>@awayForwards.Pim</td>
+                                    <td>@awayForwards.Toi</td>
+                                    <td>@awayForwards.PowerPlayGoals</td>
+                                    <td>@awayForwards.Takeaways</td>
+                                    <td>@awayForwards.Giveaways</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Away Defensemen -----------------------------------------*@
+                <h4>@m_FullBox.Away.Name Defensemen <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>G</td>
+                                <td>A</td>
+                                <td>P</td>
+                                <td>+/-</td>
+                                <td>Blocks</td>
+                                <td>Hits</td>
+                                <td>SOG</td>
+                                <td>Faceoff%</td>
+                                <td>PIM</td>
+                                <td>TOI</td>
+                                <td>PPG</td>
+                                <td>Takeaways</td>
+                                <td>Giveaways</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Boxscore.Defense awayDefense in m_FullBox.Away.Defensemen)
+                            {
+                                <tr>
+                                    <td><a href="/Skater/@awayDefense.PlayerId">@awayDefense.Name.Default</a></td>
+                                    <td>@awayDefense.SweaterNumber</td>
+                                    <td>@awayDefense.Position</td>
+                                    <td>@awayDefense.Goals</td>
+                                    <td>@awayDefense.Assists</td>
+                                    <td>@awayDefense.Points</td>
+                                    <td>@awayDefense.PlusMinus</td>
+                                    <td>@awayDefense.BlockedShots</td>
+                                    <td>@awayDefense.Hits</td>
+                                    <td>@awayDefense.Sog</td>
+                                    <td>@awayDefense.FaceoffWinningPctg.ToString("P2")</td>
+                                    <td>@awayDefense.Pim</td>
+                                    <td>@awayDefense.Toi</td>
+                                    <td>@awayDefense.PowerPlayGoals</td>
+                                    <td>@awayDefense.Takeaways</td>
+                                    <td>@awayDefense.Giveaways</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Away Goalies -----------------------------------------*@
+                <h4>@m_FullBox.Away.Name Goalies <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>Starter?</td>
+                                <td>Saves</td>
+                                <td>SA</td>
+                                <td>SV%</td>
+                                <td>GA</td>
+                                <td>EVGA</td>
+                                <td>EVSA</td>
+                                <td>PPGA</td>
+                                <td>PPSA</td>
+                                <td>SHGA</td>
+                                <td>SHSA</td>
+                                <td>TOI</td>
+                                <td>Result</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Boxscore.Goalie awayGoalie in m_FullBox.Away.Goalies)
+                            {
+                                <tr>
+                                    <td><a href="/Goalie/@awayGoalie.PlayerId">@awayGoalie.Name.Default</a></td>
+                                    <td>@awayGoalie.SweaterNumber</td>
+                                    <td>@awayGoalie.Position</td>
+                                    <td>@(awayGoalie.Starter ? "Yes" : "No")</td>
+                                    <td>@awayGoalie.Saves</td>
+                                    <td>@awayGoalie.ShotsAgainst</td>
+                                    <td>@((awayGoalie.SavePctg.HasValue ? awayGoalie.SavePctg.Value : 0.0).ToString("F3").TrimStart('0'))</td>
+                                    <td>@awayGoalie.GoalsAgainst</td>
+                                    <td>@awayGoalie.EvenStrengthGoalsAgainst</td>
+                                    <td>@awayGoalie.EvenStrengthShotsAgainst</td>
+                                    <td>@awayGoalie.PowerPlayGoalsAgainst</td>
+                                    <td>@awayGoalie.PowerPlayShotsAgainst</td>
+                                    <td>@awayGoalie.ShorthandedGoalsAgainst</td>
+                                    <td>@awayGoalie.ShorthandedShotsAgainst</td>
+                                    <td>@awayGoalie.Toi</td>
+                                    <td>@awayGoalie.Decision</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="col-md-6 text-center">
+                @* ------------------------------------- HOME TEAM -----------------------------------------*@
+                @* ------------------------------------- Home Forwards -----------------------------------------*@
+                <h4>@m_FullBox.Home.Name Forwards <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>G</td>
+                                <td>A</td>
+                                <td>P</td>
+                                <td>+/-</td>
+                                <td>Blocks</td>
+                                <td>Hits</td>
+                                <td>SOG</td>
+                                <td>Faceoff%</td>
+                                <td>PIM</td>
+                                <td>TOI</td>
+                                <td>PPG</td>
+                                <td>Takeaways</td>
+                                <td>Giveaways</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Boxscore.Forward homeForwards in m_FullBox.Home.Skaters)
+                            {
+                                <tr>
+                                    <td><a href="/Skater/@homeForwards.PlayerId">@homeForwards.Name.Default</a></td>
+                                    <td>@homeForwards.SweaterNumber</td>
+                                    <td>@homeForwards.Position</td>
+                                    <td>@homeForwards.Goals</td>
+                                    <td>@homeForwards.Assists</td>
+                                    <td>@homeForwards.Points</td>
+                                    <td>@homeForwards.PlusMinus</td>
+                                    <td>@homeForwards.BlockedShots</td>
+                                    <td>@homeForwards.Hits</td>
+                                    <td>@homeForwards.Sog</td>
+                                    <td>@homeForwards.FaceoffWinningPctg.ToString("P2")</td>
+                                    <td>@homeForwards.Pim</td>
+                                    <td>@homeForwards.Toi</td>
+                                    <td>@homeForwards.PowerPlayGoals</td>
+                                    <td>@homeForwards.Takeaways</td>
+                                    <td>@homeForwards.Giveaways</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Home Defensemen -----------------------------------------*@
+                <h4>@m_FullBox.Home.Name Defensemen <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>G</td>
+                                <td>A</td>
+                                <td>P</td>
+                                <td>+/-</td>
+                                <td>Blocks</td>
+                                <td>Hits</td>
+                                <td>SOG</td>
+                                <td>Faceoff%</td>
+                                <td>PIM</td>
+                                <td>TOI</td>
+                                <td>PPG</td>
+                                <td>Takeaways</td>
+                                <td>Giveaways</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Boxscore.Defense homeDefense in m_FullBox.Home.Defensemen)
+                            {
+                                <tr>
+                                    <td><a href="/Skater/@homeDefense.PlayerId">@homeDefense.Name.Default</a></td>
+                                    <td>@homeDefense.SweaterNumber</td>
+                                    <td>@homeDefense.Position</td>
+                                    <td>@homeDefense.Goals</td>
+                                    <td>@homeDefense.Assists</td>
+                                    <td>@homeDefense.Points</td>
+                                    <td>@homeDefense.PlusMinus</td>
+                                    <td>@homeDefense.BlockedShots</td>
+                                    <td>@homeDefense.Hits</td>
+                                    <td>@homeDefense.Sog</td>
+                                    <td>@homeDefense.FaceoffWinningPctg.ToString("P2")</td>
+                                    <td>@homeDefense.Pim</td>
+                                    <td>@homeDefense.Toi</td>
+                                    <td>@homeDefense.PowerPlayGoals</td>
+                                    <td>@homeDefense.Takeaways</td>
+                                    <td>@homeDefense.Giveaways</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Home Goalies -----------------------------------------*@
+                <h4>@m_FullBox.Home.Name Goalies <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>Starter?</td>
+                                <td>Saves</td>
+                                <td>SA</td>
+                                <td>SV%</td>
+                                <td>GA</td>
+                                <td>EVGA</td>
+                                <td>EVSA</td>
+                                <td>PPGA</td>
+                                <td>PPSA</td>
+                                <td>SHGA</td>
+                                <td>SHSA</td>
+                                <td>TOI</td>
+                                <td>Result</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Boxscore.Goalie homeGoalie in m_FullBox.Home.Goalies)
+                            {
+                                <tr>
+                                    <td><a href="/Goalie/@homeGoalie.PlayerId">@homeGoalie.Name.Default</a></td>
+                                    <td>@homeGoalie.SweaterNumber</td>
+                                    <td>@homeGoalie.Position</td>
+                                    <td>@(homeGoalie.Starter ? "Yes" : "No")</td>
+                                    <td>@homeGoalie.Saves</td>
+                                    <td>@homeGoalie.ShotsAgainst</td>
+                                    <td>@((homeGoalie.SavePctg.HasValue ? homeGoalie.SavePctg.Value : 0.0).ToString("F3").TrimStart('0'))</td>
+                                    <td>@homeGoalie.GoalsAgainst</td>
+                                    <td>@homeGoalie.EvenStrengthGoalsAgainst</td>
+                                    <td>@homeGoalie.EvenStrengthShotsAgainst</td>
+                                    <td>@homeGoalie.PowerPlayGoalsAgainst</td>
+                                    <td>@homeGoalie.PowerPlayShotsAgainst</td>
+                                    <td>@homeGoalie.ShorthandedGoalsAgainst</td>
+                                    <td>@homeGoalie.ShorthandedShotsAgainst</td>
+                                    <td>@homeGoalie.Toi</td>
+                                    <td>@homeGoalie.Decision</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+            </div>
+
+        </div>
+
+
+    }
+    else if (m_FullBox != null && m_FullBox.Home != null && m_FullBox.Away != null && m_homeRoster != null && m_awayRoster != null){
+        @*------------------------------- Pre Game Rosters + scoring probability ----------------------------------*@
+        <div class="row mb-3 gx-5">
+            @* ------------------------------------- AWAY TEAM -----------------------------------------*@
+            <div class="col-md-6 text-center">
+                @* ------------------------------------- Away Forwards -----------------------------------------*@
+                <h4>@m_FullBox.Away.Name Forwards <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>Goal Probability</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Roster.RosterForward awayForwards in m_awayRoster.Forwards)
+                            {
+                                PlayerGoalPrediction? prediction = m_playerGoalPredictions.FirstOrDefault(p => p.PlayerId == awayForwards.Id);
+                                <tr>
+                                    <td>
+                                        <img src="@awayForwards.Headshot" width="50" height="50" />
+                                        <a href="/Skater/@awayForwards.Id">@awayForwards.FirstName.Default @awayForwards.LastName.Default</a>
+                                    </td>
+                                    <td>@awayForwards.SweaterNumber</td>
+                                    <td>@awayForwards.PositionCode</td>
+                                    <td>
+                                        @if (prediction != null)
+                                        {
+                                            @prediction.Probability.ToString("P2")
+                                        }
+                                        else
+                                        {
+                                            <span>N/A</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Away Defensemen -----------------------------------------*@
+                <h4>@m_FullBox.Away.Name Defensemen <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>Goal Probability</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Roster.RosterDefenseman awayDefense in m_awayRoster.Defensemen)
+                            {
+
+                                var prediction = m_playerGoalPredictions.FirstOrDefault(p => p.PlayerId == awayDefense.Id);
+                                <tr>
+                                    <td>
+                                        <img src="@awayDefense.Headshot" width="50" height="50" />
+                                        <a href="/Skater/@awayDefense.Id">@awayDefense.FirstName.Default @awayDefense.LastName.Default</a>
+                                    </td>
+                                    <td>@awayDefense.SweaterNumber</td>
+                                    <td>@awayDefense.PositionCode</td>
+                                    <td>
+                                        @if (prediction != null)
+                                        {
+                                            @prediction.Probability.ToString("P2")
+                                        }
+                                        else
+                                        {
+                                            <span>N/A</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Away Goalies -----------------------------------------*@
+                <h4>@m_FullBox.Away.Name Goalies <img src="@m_FullBox.Away.ImgRef" alt="@m_FullBox.Away.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Roster.RosterGoalie awayGoalie in m_awayRoster.Goalies)
+                            {
+                                <tr>
+                                    <td> <img src="@awayGoalie.Headshot" width="50" height="50" /> <a href="/Goalie/@awayGoalie.Id">@awayGoalie.FirstName.Default @awayGoalie.LastName.Default</a></td>
+                                    <td>@awayGoalie.SweaterNumber</td>
+                                    <td>@awayGoalie.PositionCode</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="col-md-6 text-center">
+                @* ------------------------------------- HOME TEAM -----------------------------------------*@
+                @* ------------------------------------- Home Forwards -----------------------------------------*@
+                <h4>@m_FullBox.Home.Name Forwards <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>Goal Probability</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Roster.RosterForward homeForwards in m_homeRoster.Forwards)
+                            {
+                                var prediction = m_playerGoalPredictions.FirstOrDefault(p => p.PlayerId == homeForwards.Id);
+                                <tr>
+                                    <td>
+                                        <img src="@homeForwards.Headshot" width="50" height="50" />
+                                        <a href="/Skater/@homeForwards.Id">@homeForwards.FirstName.Default @homeForwards.LastName.Default</a>
+                                    </td>
+                                    <td>@homeForwards.SweaterNumber</td>
+                                    <td>@homeForwards.PositionCode</td>
+                                    <td>
+                                        @if (prediction != null)
+                                        {
+                                            @prediction.Probability.ToString("P2")
+                                        }
+                                        else
+                                        {
+                                            <span>N/A</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Home Defensemen -----------------------------------------*@
+                <h4>@m_FullBox.Home.Name Defensemen <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                                <td>Goal Probability</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Roster.RosterDefenseman homeDefense in m_homeRoster.Defensemen)
+                            {
+                                var prediction = m_playerGoalPredictions.FirstOrDefault(p => p.PlayerId == homeDefense.Id);
+                                <tr>
+                                    <td>
+                                        <img src="@homeDefense.Headshot" width="50" height="50" />
+                                        <a href="/Skater/@homeDefense.Id">@homeDefense.FirstName.Default @homeDefense.LastName.Default</a>
+                                    </td>
+                                    <td>@homeDefense.SweaterNumber</td>
+                                    <td>@homeDefense.PositionCode</td>
+                                    <td>
+                                        @if (prediction != null)
+                                        {
+                                            @prediction.Probability.ToString("P2")
+                                        }
+                                        else
+                                        {
+                                            <span>N/A</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @* ------------------------------------- Home Goalies -----------------------------------------*@
+                <h4>@m_FullBox.Home.Name Goalies <img src="@m_FullBox.Home.ImgRef" alt="@m_FullBox.Home.Name Logo" class="team-logo" width="50" height="50" /></h4>
+                <div class=" table table-responsive" style="width: 100%">
+                    <table class="table table-striped table-bordered-vertical">
+                        <thead style="position: sticky; top: 0; background-color: white; z-index: 1;">
+                            <tr>
+                                <td>Name</td>
+                                <td>#</td>
+                                <td>Position</td>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (APIClasses.Roster.RosterGoalie homeGoalie in m_homeRoster.Goalies)
+                            {
+                                <tr>
+                                    <td> <img src="@homeGoalie.Headshot" width="50" height="50" /> <a href="/Goalie/@homeGoalie.Id">@homeGoalie.FirstName.Default @homeGoalie.LastName.Default</a></td>
+                                    <td>@homeGoalie.SweaterNumber</td>
+                                    <td>@homeGoalie.PositionCode</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+            </div>
+
+        </div>
+    }
+
+
+}else if (m_errorMessage != null)
+{
+    <p style="color:red">m_errorMessage</p>
+}
+@code {
+    [Parameter]
+    public int? m_gameId { get; set; }
+
+    private FullBoxScore? m_FullBox = null;
+    private FullBoxscoreData m_fullBoxscoreData = new();
+    private Predictor? m_predictor;
+    private Senior_Project_NHL.GameData m_gameData = new();
+
+    private GamePrediction m_gamePrediction = new();
+
+    private GamePrediction m_dtw_prediction = new();
+
+    private ScorePrediction m_homeScorePrediction = new();
+    private ScorePrediction m_awayScorePrediction = new();
+
+    private ScorePrediction m_homeGFx = new();
+    private ScorePrediction m_awayGFx = new();
+
+    private List<PlayerGoalPrediction> m_playerGoalPredictions = [];
+
+    private string m_GameVideo = "";
+    private GameBettingOdds m_gameBettingOdds = new();
+
+    private APIClasses.Roster.TeamRoster? m_awayRoster = new();
+    private APIClasses.Roster.TeamRoster? m_homeRoster = new();
+
+    private bool m_rosterLoaded = false;
+
+    private string? m_errorMessage = null;
+
+    /// <summary>
+    /// Called when the component is initialized.
+    /// Retrieves game data from API and database.
+    /// Using data from the database, predicts game outcome and player scoring.
+    /// predicted player scoring is only done pre-game.
+    /// If the game is post-game, the team that "derseved to win" and the expected goals for each team are calculated.
+    /// Also, post-game and live game player stats are retrieved, replacing player scoring predictions.
+    /// </summary>
+    /// <returns>Task, no return</returns>
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!m_gameId.HasValue) { return; }
+
+        try
+        {
+            /*Retrieve game data from API*/
+            m_FullBox = await m_apiNHL.GetGameBoxscore(m_gameId.Value);
+
+            /*Video that will be shown on the page after game*/
+            m_GameVideo = m_FullBox.GameVideo;
+
+            /*Retrieve pre-game data from database*/
+            m_gameData = await db.GetGameDataRow(m_gameId.Value, m_FullBox.GameState == "OFF");
+
+            m_predictor = new();
+
+            /* Games before 2005 are not tracked, so no reasonable predictions can be made */
+            if (m_gameData.GameId != -1 && ((int)m_gameId.Value / 1000000) >= 2005)
+            {
+                /* making game predictions based on pre-game data */
+                m_gamePrediction = m_predictor.PredictGameOutcome(m_gameData);
+                m_gameData.HomeWinFeature = m_gamePrediction.PredictedWin ? 1.0f : 0.0f;
+                m_gameData.AwayWinFeature = 1.0f - m_gameData.HomeWinFeature;
+                m_homeScorePrediction = m_predictor.GetHomeScore(m_gameData);
+                m_awayScorePrediction = m_predictor.GetAwayScore(m_gameData);
+            }
+
+            if (m_FullBox.GameState == "OFF")
+            {
+                /*Post game analysis, expected results that don't look at actual results*/
+                m_fullBoxscoreData = new FullBoxscoreData(m_FullBox, m_gameId.Value);
+                m_homeGFx = m_predictor.GetHomeGFx(m_fullBoxscoreData);
+                m_awayGFx = m_predictor.GetAwayGFx(m_fullBoxscoreData);
+                m_dtw_prediction = m_predictor.GetDeservedToWin(m_fullBoxscoreData);
+            }
+
+            /* Show if available, DraftKings betting odds */
+            try
+            {
+                m_gameBettingOdds = await m_apiNHL.FetchGameOdds(m_gameId.Value);
+            }
+            catch
+            {
+                /* If the API call fails, set the odds to empty, most likely no odds available */
+                m_gameBettingOdds = new GameBettingOdds();
+            }
+
+            /* Retrieve team rosters */
+            m_homeRoster = await m_apiNHL.GetTeamRoster(m_FullBox.Home.Name, m_gameId.Value);
+            m_awayRoster = await m_apiNHL.GetTeamRoster(m_FullBox.Away.Name, m_gameId.Value);
+
+            /*  
+            * Let page render first, then
+            * Load rosters and player predictions
+                */
+            if (m_FullBox.GameState == "FUT" || m_FullBox.GameState == "PRE")
+            {
+                /*
+                * 
+                * Reference: https://blazor-university.com/components/multi-threaded-rendering/invokeasync/
+                * Multi-threaded rendering
+                * InvokeAsync is used to run the code in a separate thread
+                *
+                * This is a very heavy operation 
+                * that should not be done on the main thread.
+                */
+                _ = InvokeAsync(async () =>
+                {
+                    /* Retrieve player scoring probabilities on a separate thread. */
+                    await GetPlayerScoringPredictions(DateOnly.FromDateTime(m_FullBox.GameDate));
+                    m_rosterLoaded = true;
+
+                    /* Update the page to show scoring probabilities */
+                    StateHasChanged();
+                });
+            }
+            else
+            {
+                m_rosterLoaded = true;
+            }
+        }catch(Exception ex)
+        {
+            m_errorMessage = ex.Message;
+        }
+    }
+
+    /// <summary>
+	/// Called when a game is pre-game.
+	/// Gathers all of the skaters from both teams,
+	/// Makes all call to the database to retrieve current player averages.
+	/// Then uses the m_predictor to predict player scoring.
+	/// </summary>
+	/// <param name="a_date">Date of the game being viewed</param>
+	/// <returns>Task, no return</returns>
+	private async Task GetPlayerScoringPredictions(DateOnly a_date)
+    {
+        if (m_awayRoster == null || m_homeRoster == null){ return; }
+
+        List<int> playerIds = [];
+        /* Collect all player ids from both teams */
+        foreach(APIClasses.Roster.RosterForward hForwards in m_homeRoster.Forwards){
+            playerIds.Add(hForwards.Id);
+        }
+
+        foreach (APIClasses.Roster.RosterDefenseman hDefense in m_homeRoster.Defensemen)
+        {
+            playerIds.Add(hDefense.Id);
+        }
+
+        foreach (APIClasses.Roster.RosterForward aForwards in m_awayRoster.Forwards)
+        {
+            playerIds.Add(aForwards.Id);
+        }
+
+        foreach (APIClasses.Roster.RosterDefenseman aDefense in m_awayRoster.Defensemen)
+        {
+            playerIds.Add(aDefense.Id);
+        }
+
+        /* Retrieve pre-game player averages from database */
+        List<PlayerAverageRow> playerAverages = await db.SelectPlayerAverage(a_date, playerIds);
+        playerAverages.RemoveAll(p => p.GamePlayedPctg < 0.25);
+        m_predictor = new();
+		/* Predict player scoring */
+        m_playerGoalPredictions = m_predictor.PredictPlayerGoal(playerAverages);
+        
+    }
+}
